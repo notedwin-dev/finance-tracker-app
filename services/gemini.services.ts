@@ -277,7 +277,11 @@ export const streamFinancialAdvice = async (
   subscriptions: Subscription[],
   history: ChatMessage[],
   onChunk: (chunk: string) => void,
-): Promise<{ text: string; functionCall?: any }> => {
+): Promise<{
+  text: string;
+  functionCall?: any;
+  thoughtSignature?: string;
+}> => {
   const contextData = prepareContext(
     accounts,
     transactions,
@@ -363,7 +367,13 @@ export const streamFinancialAdvice = async (
       }
 
       if (m.content) parts.push({ text: m.content });
-      if (m.functionCall) parts.push({ functionCall: m.functionCall });
+      if (m.functionCall) {
+        parts.push({
+          functionCall: m.functionCall,
+          thoughtSignature:
+            m.thoughtSignature || 'skip_thought_signature_validator',
+        });
+      }
 
       return {
         role: m.role === 'user' ? 'user' : 'model',
@@ -401,6 +411,7 @@ export const streamFinancialAdvice = async (
 
     let fullText = '';
     let functionCall: any = null;
+    let thoughtSignature: string | undefined;
 
     for await (const chunk of response) {
       if (chunk.text) {
@@ -408,13 +419,25 @@ export const streamFinancialAdvice = async (
         onChunk(chunk.text);
       }
 
-      // In the new SDK, functionCalls are collected on the response/chunk
-      if (chunk.functionCalls && chunk.functionCalls.length > 0) {
+      // Read raw candidate parts because `chunk.functionCalls` only exposes the
+      // FunctionCall and drops the part-level thoughtSignature Gemini 3
+      // requires when the call is replayed in history.
+      const parts: any[] = chunk.candidates?.[0]?.content?.parts ?? [];
+      for (const part of parts) {
+        if (part?.functionCall) {
+          functionCall = part.functionCall;
+        }
+        if (part?.thoughtSignature && (part.functionCall || functionCall)) {
+          thoughtSignature = part.thoughtSignature;
+        }
+      }
+
+      if (!functionCall && chunk.functionCalls?.length) {
         functionCall = chunk.functionCalls[0];
       }
     }
 
-    return { text: fullText, functionCall };
+    return { text: fullText, functionCall, thoughtSignature };
   } catch (error: any) {
     console.error('Gemini Streaming Error:', error);
     if (isInvalidApiKeyError(error)) {

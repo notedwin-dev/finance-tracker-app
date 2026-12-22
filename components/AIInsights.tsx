@@ -227,6 +227,7 @@ const AIInsights: React.FC<Props> = ({
 				content: result.text,
 				timestamp: new Date().toISOString(),
 				functionCall: result.functionCall,
+				thoughtSignature: result.thoughtSignature,
 				status: result.functionCall ? "pending" : undefined,
 			};
 

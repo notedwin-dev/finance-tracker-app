@@ -20,9 +20,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AIInsights from "../components/AIInsights";
 import { ChatMessage, ChatSession, Transaction, TransactionType } from "../types";
 
-const capture: { chatsCreateArgs: any[]; sendMessageArgs: any[] } = {
+const capture: {
+	chatsCreateArgs: any[];
+	sendMessageArgs: any[];
+	responseChunks: any[];
+} = {
 	chatsCreateArgs: [],
 	sendMessageArgs: [],
+	responseChunks: [],
 };
 
 vi.mock("@google/genai", () => ({
@@ -34,7 +39,9 @@ vi.mock("@google/genai", () => ({
 					sendMessageStream: (params: any) => {
 						capture.sendMessageArgs.push(params);
 						return (async function* () {
-							yield { text: "Here is what I found." };
+							for (const chunk of capture.responseChunks) {
+								yield chunk;
+							}
 						})();
 					},
 				};
@@ -195,9 +202,31 @@ describe("AIInsights data access request decisions", () => {
 			return Boolean(last?.functionResponse);
 		}).length;
 
+	const askQuestion = async (question: string) => {
+		const textarea = host.querySelector("textarea")!;
+		const setValue = Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!;
+		await act(async () => {
+			setValue.call(textarea, question);
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => {
+			host
+				.querySelector("form")!
+				.dispatchEvent(
+					new Event("submit", { bubbles: true, cancelable: true }),
+				);
+		});
+		await flushMicrotasks();
+		await flushMicrotasks();
+	};
+
 	beforeEach(() => {
 		capture.chatsCreateArgs = [];
 		capture.sendMessageArgs = [];
+		capture.responseChunks = [{ text: "Here is what I found." }];
 		onSaveSession = vi.fn();
 		locationMock.getCurrentLocation.mockReset();
 		locationMock.fetchNearbyFood.mockReset();
@@ -222,6 +251,60 @@ describe("AIInsights data access request decisions", () => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
+	});
+
+	it("R6: persists the model's thoughtSignature and replays it on approval", async () => {
+		capture.responseChunks = [
+			{
+				candidates: [
+					{
+						content: {
+							parts: [
+								{
+									functionCall: {
+										name: "get_historical_transactions",
+										args: { startDate: "2026-12-01" },
+									},
+									thoughtSignature: "sig-spend-this-month",
+								},
+							],
+						},
+					},
+				],
+			},
+		];
+		const session: ChatSession = {
+			id: "chat-1",
+			userId: "test-user",
+			title: "Test Chat",
+			messages: [],
+			updatedAt: FIXED_NOW,
+		};
+		await render(session, [transaction("t1", "Coffee Bean")]);
+
+		await askQuestion("where did my money go this month?");
+
+		const savedTurn = onSaveSession.mock.calls
+			.map(([saved]: any[]) => saved as ChatSession)
+			.find((saved) =>
+				saved.messages.some((m) => Boolean(m.functionCall)),
+			);
+		expect(savedTurn).toBeDefined();
+		const request = savedTurn!.messages.find((m) => m.functionCall)!;
+		expect(request.thoughtSignature).toBe("sig-spend-this-month");
+		expect(request.status).toBe("pending");
+
+		capture.chatsCreateArgs = [];
+		capture.sendMessageArgs = [];
+		await render(savedTurn!, [transaction("t1", "Coffee Bean")]);
+		await clickButton("Approve");
+		await settleFollowUp();
+
+		const part = outboundTurns()
+			.flatMap((t) => t.parts)
+			.find((p) => p.functionCall);
+		expect(part).toBeDefined();
+		expect(part.thoughtSignature).toBe("sig-spend-this-month");
 	});
 
 	it("R1/R6: approving delivers the tool result to the model", async () => {

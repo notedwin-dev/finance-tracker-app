@@ -11,6 +11,9 @@
  *   R4. The model must never be asked to answer a `functionCall` that has no
  *       matching `functionResponse`.
  *   R5. Ordinary (non-tool) turns are unaffected.
+ *   R6. A model `functionCall` keeps its `thoughtSignature` from the streamed
+ *       response through saved history and back into the outbound turn. Legacy
+ *       calls without a signature use the API's documented fallback value.
  *
  * The Gemini API rejects a history whose model turn contains a `functionCall`
  * that is not answered by a user turn containing the matching
@@ -22,7 +25,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const capture: {
 	chatsCreateArgs: any[];
 	sendMessageArgs: any[];
-} = { chatsCreateArgs: [], sendMessageArgs: [] };
+	responseChunks: any[];
+} = { chatsCreateArgs: [], sendMessageArgs: [], responseChunks: [] };
 
 vi.mock("@google/genai", () => ({
 	GoogleGenAI: class {
@@ -33,7 +37,9 @@ vi.mock("@google/genai", () => ({
 					sendMessageStream: (params: any) => {
 						capture.sendMessageArgs.push(params);
 						return (async function* () {
-							yield { text: "answer" };
+							for (const chunk of capture.responseChunks) {
+								yield chunk;
+							}
 						})();
 					},
 				};
@@ -146,7 +152,7 @@ const rejectionHistory: ChatMessage[] = [
 ];
 
 const ask = async (history: ChatMessage[]) => {
-	await streamFinancialAdvice(
+	return await streamFinancialAdvice(
 		"test-api-key",
 		[],
 		[],
@@ -162,6 +168,7 @@ const ask = async (history: ChatMessage[]) => {
 beforeEach(() => {
 	capture.chatsCreateArgs = [];
 	capture.sendMessageArgs = [];
+	capture.responseChunks = [{ text: "answer" }];
 });
 
 describe("outbound Gemini payload on a tool turn", () => {
@@ -214,6 +221,103 @@ describe("outbound Gemini payload on a tool turn", () => {
 		await ask(approvalHistory);
 
 		expect(callTurns().length).toBe(responseTurns().length);
+	});
+
+	it("R6: replays the thoughtSignature stored on a functionCall turn", async () => {
+		const history: ChatMessage[] = approvalHistory.map((m) =>
+			m.functionCall ? { ...m, thoughtSignature: "sig-coffee-123" } : m,
+		);
+		await ask(history);
+
+		const part = callTurns()[0]?.parts.find((p) => p.functionCall);
+		expect(part).toBeDefined();
+		expect(part.thoughtSignature).toBe("sig-coffee-123");
+	});
+
+	it("R6: supplies a fallback signature for legacy functionCall turns without one", async () => {
+		await ask(approvalHistory);
+
+		const part = callTurns()[0]?.parts.find((p) => p.functionCall);
+		expect(part).toBeDefined();
+		expect(part.thoughtSignature).toBe("skip_thought_signature_validator");
+	});
+
+	it("R6: captures the thoughtSignature returned with a streamed functionCall", async () => {
+		capture.responseChunks = [
+			{
+				candidates: [
+					{
+						content: {
+							parts: [
+								{
+									functionCall: {
+										name: "get_historical_transactions",
+										args: { startDate: "2026-12-01" },
+									},
+									thoughtSignature: "sig-from-model",
+								},
+							],
+						},
+					},
+				],
+			},
+		];
+
+		const result = await ask([
+			{
+				role: "user",
+				content: "where did my money go this month?",
+				timestamp: "2026-01-01T00:00:00.000Z",
+			},
+		]);
+
+		expect(result.functionCall).toEqual({
+			name: "get_historical_transactions",
+			args: { startDate: "2026-12-01" },
+		});
+		expect(result.thoughtSignature).toBe("sig-from-model");
+	});
+
+	it("R6: keeps the first functionCall paired with its own thoughtSignature", async () => {
+		capture.responseChunks = [
+			{
+				candidates: [
+					{
+						content: {
+							parts: [
+								{
+									functionCall: {
+										name: "get_historical_transactions",
+										args: { startDate: "2026-12-01" },
+									},
+									thoughtSignature: "sig-first-call",
+								},
+								{
+									functionCall: {
+										name: "get_nearby_food",
+										args: { query: "coffee" },
+									},
+								},
+							],
+						},
+					},
+				],
+			},
+		];
+
+		const result = await ask([
+			{
+				role: "user",
+				content: "where did my money go this month?",
+				timestamp: "2026-01-01T00:00:00.000Z",
+			},
+		]);
+
+		expect(result.functionCall).toEqual({
+			name: "get_historical_transactions",
+			args: { startDate: "2026-12-01" },
+		});
+		expect(result.thoughtSignature).toBe("sig-first-call");
 	});
 
 	it("R5: leaves an ordinary conversation turn untouched", async () => {

@@ -204,6 +204,7 @@ export interface ChatMessage {
     name: string;
     args: any;
   };
+  thoughtSignature?: string;
   functionResponse?: {
     name: string;
     response: any;

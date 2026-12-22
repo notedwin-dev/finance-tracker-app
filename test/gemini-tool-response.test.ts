@@ -278,6 +278,48 @@ describe("outbound Gemini payload on a tool turn", () => {
 		expect(result.thoughtSignature).toBe("sig-from-model");
 	});
 
+	it("R6: keeps the first functionCall paired with its own thoughtSignature", async () => {
+		capture.responseChunks = [
+			{
+				candidates: [
+					{
+						content: {
+							parts: [
+								{
+									functionCall: {
+										name: "get_historical_transactions",
+										args: { startDate: "2026-12-01" },
+									},
+									thoughtSignature: "sig-first-call",
+								},
+								{
+									functionCall: {
+										name: "get_nearby_food",
+										args: { query: "coffee" },
+									},
+								},
+							],
+						},
+					},
+				],
+			},
+		];
+
+		const result = await ask([
+			{
+				role: "user",
+				content: "where did my money go this month?",
+				timestamp: "2026-01-01T00:00:00.000Z",
+			},
+		]);
+
+		expect(result.functionCall).toEqual({
+			name: "get_historical_transactions",
+			args: { startDate: "2026-12-01" },
+		});
+		expect(result.thoughtSignature).toBe("sig-first-call");
+	});
+
 	it("R5: leaves an ordinary conversation turn untouched", async () => {
 		// The shape the app actually sends for a plain question: the history
 		// ends with the user's message.

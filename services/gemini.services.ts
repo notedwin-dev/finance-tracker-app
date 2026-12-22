@@ -421,14 +421,24 @@ export const streamFinancialAdvice = async (
 
       // Read raw candidate parts because `chunk.functionCalls` only exposes the
       // FunctionCall and drops the part-level thoughtSignature Gemini 3
-      // requires when the call is replayed in history.
+      // requires when the call is replayed in history. Keep the first call
+      // paired with the signature from its own part.
       const parts: any[] = chunk.candidates?.[0]?.content?.parts ?? [];
-      for (const part of parts) {
-        if (part?.functionCall) {
-          functionCall = part.functionCall;
+      if (!functionCall) {
+        const callPart = parts.find((part) => Boolean(part?.functionCall));
+        if (callPart) {
+          functionCall = callPart.functionCall;
+          thoughtSignature = callPart.thoughtSignature;
         }
-        if (part?.thoughtSignature && (part.functionCall || functionCall)) {
-          thoughtSignature = part.thoughtSignature;
+      }
+      if (!thoughtSignature && functionCall) {
+        const signedPart = parts.find(
+          (part) =>
+            part?.thoughtSignature &&
+            (!part.functionCall || part.functionCall === functionCall),
+        );
+        if (signedPart) {
+          thoughtSignature = signedPart.thoughtSignature;
         }
       }
 

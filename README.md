@@ -2,6 +2,8 @@
 
 A sophisticated personal finance management application built with **React 19**, **Vite**, and **Tailwind CSS v4**. It features cloud synchronization with Google Sheets and AI-powered financial insights.
 
+Live at [finance.notedwin.dev](https://finance.notedwin.dev). Built by [Edwin Ng](https://notedwin.dev).
+
 ## ✨ Features
 
 - 📊 **Dynamic Dashboard**: Visualize your accounts, transactions, and spending patterns.

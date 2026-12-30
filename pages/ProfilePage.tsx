@@ -1,5 +1,5 @@
 import React from "react";
-import { useOutletContext } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import Profile from "../components/Profile";
 import { useAuth } from "../services/auth.services";
 import { useFinanceStore } from "../src/stores/finance.store";
@@ -17,6 +17,7 @@ import { checkSheetClientReady } from "../src/lib/application/commands/sheet";
 import { logger } from "../src/lib/application/logger";
 
 const ProfilePage: React.FC = () => {
+  const navigate = useNavigate();
   const { profile, loginWithGoogle, updateProfile, unlinkCloud } = useAuth();
   const {
     accounts,
@@ -30,8 +31,7 @@ const ProfilePage: React.FC = () => {
     usdRate,
   } = useFinanceStore();
   const isSyncing = useSyncStore((s) => s.isSyncing);
-  const { setShowCategoryManager, setShowSubscriptionManager, handleLogout } =
-    useOutletContext<any>();
+  const { setShowCategoryManager, handleLogout } = useOutletContext<any>();
 
   const handleExportData = (startDate?: string, endDate?: string) => {
     let filteredTransactions = [...transactions];
@@ -133,7 +133,7 @@ const ProfilePage: React.FC = () => {
         onLogout={handleLogout}
         onUpdate={updateProfile}
         onManageCategories={() => setShowCategoryManager(true)}
-        onManageSubscriptions={() => setShowSubscriptionManager(true)}
+        onManageSubscriptions={() => navigate("/app/profile/subscriptions")}
         onExport={handleExportData}
         onMigrate={handleMigrateData}
         onSync={() => syncData(profile, updateProfile, loginWithGoogle)}

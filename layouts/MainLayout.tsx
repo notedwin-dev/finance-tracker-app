@@ -30,16 +30,14 @@ import AIInsights from "../components/AIInsights";
 import TransactionForm from "../components/TransactionForm";
 import AccountForm from "../components/AccountForm";
 import CategoryManager from "../components/CategoryManager";
-import SubscriptionManager from "../components/SubscriptionManager";
 import {
   saveCategory, deleteCategory,
   saveGoal, deleteGoal,
-  addSubscription, deleteSubscription,
   saveChatSession, deleteChatSession,
   saveAccount, deleteAccount,
   submitTransaction,
 } from "../src/lib/application/commands";
-import { Transaction, Account, TransactionType, Subscription } from "../types";
+import { Transaction, Account, Subscription } from "../types";
 
 const zenLogo = "/images/ZenFinance.svg";
 
@@ -79,7 +77,6 @@ const MainLayout: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showAccountForm, setShowAccountForm] = useState(false);
   const [showCategoryManager, setShowCategoryManager] = useState(false);
-  const [showSubscriptionManager, setShowSubscriptionManager] = useState(false);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<
     Transaction | undefined
@@ -96,24 +93,6 @@ const MainLayout: React.FC = () => {
     setTimeout(() => {
       logout();
     }, 100);
-  };
-
-  const handleRecordSubscriptionPayment = (sub: Subscription) => {
-    setShowSubscriptionManager(false);
-    setEditingTransaction({
-      id: crypto.randomUUID(),
-      userId: profile.id || "local",
-      accountId: sub.accountId,
-      amount: sub.amount,
-      currency: sub.currency,
-      type: TransactionType.EXPENSE,
-      categoryId: sub.categoryId,
-      shopName: sub.name,
-      date: new Date().toLocaleDateString("en-CA"),
-      createdAt: new Date().toISOString(),
-      subscriptionId: sub.id,
-    } as Transaction);
-    setShowAddModal(true);
   };
 
   const isCloudEnabled = !profile.offlineMode && SheetService.isClientReady();
@@ -277,18 +256,18 @@ const MainLayout: React.FC = () => {
 
       {/* Main Content Area */}
       <div className="lg:pl-64 flex flex-col min-h-screen w-full max-w-7xl relative">
-        <header className="lg:hidden flex justify-between items-center px-6 h-20 bg-background/90 backdrop-blur-md sticky top-0 z-60 border-b border-gray-800 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
-          <div className="flex items-center gap-2">
+        <header className="lg:hidden flex justify-between items-center gap-2 px-4 sm:px-6 h-20 bg-background/90 backdrop-blur-md sticky top-0 z-60 border-b border-gray-800 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src={zenLogo}
               alt="ZenFinance Logo"
-              className="w-7 h-7 object-contain"
+              className="w-7 h-7 object-contain shrink-0"
             />
-            <h1 className="text-xl font-black text-white tracking-tighter">
+            <h1 className="hidden min-[360px]:block text-lg sm:text-xl font-black text-white tracking-tighter whitespace-nowrap">
               Zen<span className="text-indigo-400 font-black">Finance</span>
             </h1>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             {!isOnline && (
               <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-500 text-[10px] font-black uppercase tracking-wider">
                 <div className="w-1.5 h-1.5 bg-rose-500 rounded-full animate-pulse" />
@@ -347,7 +326,6 @@ const MainLayout: React.FC = () => {
               setShowAccountForm,
               setEditingAccount,
               setShowCategoryManager,
-              setShowSubscriptionManager,
               handleLogout,
             }}
           />
@@ -473,18 +451,6 @@ const MainLayout: React.FC = () => {
           onClose={() => setShowCategoryManager(false)}
           onSave={(cat) => saveCategory(cat, categories, profile.id || "local")}
           onDelete={(id) => deleteCategory(id, categories)}
-        />
-      )}
-
-      {showSubscriptionManager && (
-        <SubscriptionManager
-          subscriptions={subscriptions}
-          accounts={accounts}
-          categories={categories}
-          onAdd={(s) => addSubscription(s, subscriptions, profile.id || "local")}
-          onDelete={(id) => deleteSubscription(id, subscriptions)}
-          onRecordPayment={handleRecordSubscriptionPayment}
-          onClose={() => setShowSubscriptionManager(false)}
         />
       )}
 

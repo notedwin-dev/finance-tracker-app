@@ -4,6 +4,9 @@ import {
   buildSubscriptionTransaction,
   convertTransactionAmountForAccount,
   dedupeTransactions,
+  getSubscriptionStatus,
+  resolveLastSubscribeDate,
+  applySubscriptionStatus,
 } from "../subscriptions";
 import { TransactionType } from "../../../../types";
 
@@ -176,6 +179,53 @@ describe("convertTransactionAmountForAccount", () => {
         false,
       ),
     ).toBe(10);
+  });
+});
+
+describe("subscription status", () => {
+  it("derives status from the active flag", () => {
+    expect(getSubscriptionStatus(makeSub())).toBe("ACTIVE");
+    expect(getSubscriptionStatus(makeSub({ active: false }))).toBe("CANCELLED");
+  });
+
+  it("keeps a stored last subscribe date when cancelling", () => {
+    const now = "2026-12-30T00:00:00.000Z";
+    const updated = applySubscriptionStatus(
+      makeSub({ lastSubscribeDate: "2026-11-01" }),
+      "CANCELLED",
+      [],
+      now,
+    );
+    expect(updated.active).toBe(false);
+    expect(updated.lastSubscribeDate).toBe("2026-11-01");
+    expect(updated.cancelledAt).toBe(now);
+  });
+
+  it("falls back to the newest linked payment for legacy subscriptions", () => {
+    const legacy = makeSub({ lastSubscribeDate: undefined });
+    const dates = resolveLastSubscribeDate(legacy, [
+      { id: "t1", subscriptionId: "sub1", date: "2026-03-01" } as any,
+      { id: "t2", subscriptionId: "sub1", date: "2026-04-01" } as any,
+      { id: "t3", subscriptionId: "other", date: "2026-05-01" } as any,
+    ]);
+    expect(dates).toBe("2026-04-01");
+  });
+
+  it("falls back to the creation date when no payments exist", () => {
+    const legacy = makeSub({
+      lastSubscribeDate: undefined,
+      createdAt: "2026-01-01T09:00:00.000Z",
+    });
+    expect(resolveLastSubscribeDate(legacy, [])).toBe("2026-01-01");
+  });
+
+  it("re-activates and clears cancelledAt", () => {
+    const updated = applySubscriptionStatus(
+      makeSub({ active: false, cancelledAt: "2026-11-20T00:00:00.000Z" }),
+      "ACTIVE",
+    );
+    expect(updated.active).toBe(true);
+    expect(updated.cancelledAt).toBeUndefined();
   });
 });
 

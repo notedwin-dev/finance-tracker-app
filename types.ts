@@ -148,6 +148,7 @@ export interface SavingPocket {
 }
 
 export type SubscriptionFrequency = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
+export type SubscriptionStatus = "ACTIVE" | "CANCELLED";
 
 export interface Subscription {
   id: string;
@@ -160,6 +161,8 @@ export interface Subscription {
   nextPaymentDate: string; // YYYY-MM-DD
   frequency: SubscriptionFrequency;
   active: boolean;
+  lastSubscribeDate?: string; // YYYY-MM-DD, last date subscribed or renewed
+  cancelledAt?: string; // ISO 8601 timestamp
   createdAt?: string; // ISO 8601 timestamp
   updatedAt?: string;
 }

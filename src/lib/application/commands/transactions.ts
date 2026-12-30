@@ -196,6 +196,7 @@ export async function submitTransaction(
       userId,
       updatedAt: now,
     };
+    sub.lastSubscribeDate = normalizeDate(sub.nextPaymentDate);
     const d = parseDateSafe(sub.nextPaymentDate);
     if (sub.frequency === "WEEKLY") d.setDate(d.getDate() + 7);
     else if (sub.frequency === "MONTHLY") d.setMonth(d.getMonth() + 1);
@@ -213,6 +214,7 @@ export async function submitTransaction(
     const sub = subscriptions.find((s: Subscription) => s.id === txWithUser.subscriptionId);
     if (sub) {
       let nextDateStr = normalizeDate(sub.nextPaymentDate);
+      const originalNextDate = nextDateStr;
       const txDate = normalizeDate(tx.date);
       if (txDate >= nextDateStr) {
         const d = parseDateSafe(txDate);
@@ -221,8 +223,24 @@ export async function submitTransaction(
         else if (sub.frequency === "YEARLY") d.setFullYear(d.getFullYear() + 1);
         else d.setDate(d.getDate() + 1);
         nextDateStr = d.toLocaleDateString("en-CA");
+      }
 
-        const updatedSub = { ...sub, nextPaymentDate: nextDateStr, updatedAt: now };
+      const previousSubscribeDate = sub.lastSubscribeDate;
+      const latestSubscribeDate =
+        !previousSubscribeDate || txDate > previousSubscribeDate
+          ? txDate
+          : previousSubscribeDate;
+
+      if (
+        nextDateStr !== originalNextDate ||
+        latestSubscribeDate !== previousSubscribeDate
+      ) {
+        const updatedSub = {
+          ...sub,
+          nextPaymentDate: nextDateStr,
+          lastSubscribeDate: latestSubscribeDate,
+          updatedAt: now,
+        };
         const updatedSubsList = subscriptions.map((s: Subscription) =>
           s.id === sub.id ? updatedSub : s,
         );

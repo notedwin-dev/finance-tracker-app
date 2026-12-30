@@ -191,6 +191,7 @@ export function processSubscriptions(
       return {
         ...sub,
         nextPaymentDate: nextDateStr,
+        lastSubscribeDate: generatedTxDates[generatedTxDates.length - 1],
         updatedAt: new Date().toISOString(),
       };
     }

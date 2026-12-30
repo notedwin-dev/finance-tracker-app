@@ -204,11 +204,45 @@ describe("subscription status", () => {
   it("falls back to the newest linked payment for legacy subscriptions", () => {
     const legacy = makeSub({ lastSubscribeDate: undefined });
     const dates = resolveLastSubscribeDate(legacy, [
-      { id: "t1", subscriptionId: "sub1", date: "2026-03-01" } as any,
-      { id: "t2", subscriptionId: "sub1", date: "2026-04-01" } as any,
-      { id: "t3", subscriptionId: "other", date: "2026-05-01" } as any,
+      {
+        id: "t1",
+        subscriptionId: "sub1",
+        type: TransactionType.EXPENSE,
+        date: "2026-03-01",
+      } as any,
+      {
+        id: "t2",
+        subscriptionId: "sub1",
+        type: TransactionType.EXPENSE,
+        date: "2026-04-01",
+      } as any,
+      {
+        id: "t3",
+        subscriptionId: "other",
+        type: TransactionType.EXPENSE,
+        date: "2026-05-01",
+      } as any,
     ]);
     expect(dates).toBe("2026-04-01");
+  });
+
+  it("excludes income transactions from subscription dates", () => {
+    const legacy = makeSub({ lastSubscribeDate: undefined });
+    const dates = resolveLastSubscribeDate(legacy, [
+      {
+        id: "t1",
+        subscriptionId: "sub1",
+        type: TransactionType.EXPENSE,
+        date: "2026-11-01",
+      } as any,
+      {
+        id: "t2",
+        subscriptionId: "sub1",
+        type: TransactionType.INCOME,
+        date: "2026-12-01",
+      } as any,
+    ]);
+    expect(dates).toBe("2026-11-01");
   });
 
   it("falls back to the creation date when no payments exist", () => {
@@ -220,12 +254,50 @@ describe("subscription status", () => {
   });
 
   it("re-activates and clears cancelledAt", () => {
+    const now = "2026-04-15T10:00:00.000Z";
     const updated = applySubscriptionStatus(
-      makeSub({ active: false, cancelledAt: "2026-11-20T00:00:00.000Z" }),
+      makeSub({
+        active: false,
+        nextPaymentDate: "2026-05-01",
+        cancelledAt: "2026-11-20T00:00:00.000Z",
+      }),
       "ACTIVE",
+      [],
+      now,
     );
     expect(updated.active).toBe(true);
     expect(updated.cancelledAt).toBeUndefined();
+    expect(updated.nextPaymentDate).toBe("2026-05-01");
+  });
+
+  it("resets an overdue next payment date when reactivating", () => {
+    const now = "2026-04-15T10:00:00.000Z";
+    const updated = applySubscriptionStatus(
+      makeSub({
+        active: false,
+        nextPaymentDate: "2026-01-01",
+        cancelledAt: "2025-12-20T00:00:00.000Z",
+      }),
+      "ACTIVE",
+      [],
+      now,
+    );
+    expect(updated.nextPaymentDate).toBe("2026-04-15");
+  });
+
+  it("keeps a future next payment date when reactivating", () => {
+    const now = "2026-04-15T10:00:00.000Z";
+    const updated = applySubscriptionStatus(
+      makeSub({
+        active: false,
+        nextPaymentDate: "2026-05-01",
+        cancelledAt: "2026-03-20T00:00:00.000Z",
+      }),
+      "ACTIVE",
+      [],
+      now,
+    );
+    expect(updated.nextPaymentDate).toBe("2026-05-01");
   });
 });
 

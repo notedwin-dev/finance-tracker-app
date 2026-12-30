@@ -4,6 +4,14 @@ import { useFinanceStore } from "../../../stores/finance.store";
 import { useSyncStore } from "../../../stores/sync.store";
 import { applySubscriptionStatus } from "../../domain/subscriptions";
 
+let persistChain: Promise<void> = Promise.resolve();
+
+const persistSubscriptions = (subs: Subscription[]): Promise<void> => {
+  const run = persistChain.then(() => StorageService.saveSubscriptions(subs));
+  persistChain = run.catch(() => {});
+  return run;
+};
+
 export async function addSubscription(
   sub: Omit<Subscription, "userId" | "id">,
   existingSubs: Subscription[],
@@ -33,13 +41,22 @@ export async function updateSubscriptionStatus(
   const store = useFinanceStore.getState();
   const { showToast } = useSyncStore.getState();
 
-  const current = existingSubs.find((s) => s.id === subId);
+  const latestSubs = store.subscriptions;
+  const baseSubs = latestSubs.some((s) => s.id === subId)
+    ? latestSubs
+    : existingSubs;
+  const current = baseSubs.find((s) => s.id === subId);
   if (!current) return;
 
-  const updatedSub = applySubscriptionStatus(current, status, transactions);
-  const updated = existingSubs.map((s) => (s.id === subId ? updatedSub : s));
-  await StorageService.saveSubscriptions(updated);
+  const updatedSub = applySubscriptionStatus(
+    current,
+    status,
+    transactions,
+    new Date().toISOString(),
+  );
+  const updated = baseSubs.map((s) => (s.id === subId ? updatedSub : s));
   store.setSubscriptions(updated);
+  await persistSubscriptions(updated);
   showToast(
     status === "CANCELLED"
       ? "Subscription cancelled"

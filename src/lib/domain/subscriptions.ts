@@ -11,17 +11,30 @@ export const getSubscriptionStatus = (
   sub: Pick<Subscription, "active">,
 ): SubscriptionStatus => (sub.active === false ? "CANCELLED" : "ACTIVE");
 
+export const latestLinkedPaymentDate = (
+  subscriptionId: string,
+  transactions: Transaction[] = [],
+): string | undefined => {
+  const linkedDates = transactions
+    .filter(
+      (t) =>
+        t.subscriptionId === subscriptionId &&
+        t.type === TransactionType.EXPENSE &&
+        t.date,
+    )
+    .map((t) => t.date.slice(0, 10))
+    .sort();
+  return linkedDates[linkedDates.length - 1];
+};
+
 export const resolveLastSubscribeDate = (
   sub: Subscription,
   transactions: Transaction[] = [],
 ): string | undefined => {
   if (sub.lastSubscribeDate) return sub.lastSubscribeDate;
 
-  const linkedDates = transactions
-    .filter((t) => t.subscriptionId === sub.id && t.date)
-    .map((t) => t.date.slice(0, 10))
-    .sort();
-  if (linkedDates.length > 0) return linkedDates[linkedDates.length - 1];
+  const latestLinked = latestLinkedPaymentDate(sub.id, transactions);
+  if (latestLinked) return latestLinked;
 
   if (sub.createdAt && /^\d{4}-\d{2}-\d{2}/.test(sub.createdAt)) {
     return sub.createdAt.slice(0, 10);
@@ -32,8 +45,8 @@ export const resolveLastSubscribeDate = (
 export const applySubscriptionStatus = (
   sub: Subscription,
   status: SubscriptionStatus,
-  transactions: Transaction[] = [],
-  nowIso: string = new Date().toISOString(),
+  transactions: Transaction[],
+  nowIso: string,
 ): Subscription => {
   if (status === "CANCELLED") {
     return {
@@ -44,10 +57,17 @@ export const applySubscriptionStatus = (
       updatedAt: nowIso,
     };
   }
+  const today = nowIso.slice(0, 10);
+  const wasCancelled = sub.active === false;
+  const nextPaymentDate =
+    wasCancelled && normalizeDate(sub.nextPaymentDate) <= today
+      ? today
+      : sub.nextPaymentDate;
   return {
     ...sub,
     active: true,
     cancelledAt: undefined,
+    nextPaymentDate,
     updatedAt: nowIso,
   };
 };

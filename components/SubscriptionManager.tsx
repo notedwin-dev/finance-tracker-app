@@ -300,14 +300,14 @@ const SubscriptionManager: React.FC<Props> = ({
 
       {/* Add form */}
       {isAdding && (
-        <section className="overflow-hidden rounded-3xl border border-primary/25 bg-surface/80 shadow-xl animate-slideDown">
+        <section className="overflow-hidden rounded-3xl border border-primary/25 bg-surface/80 shadow-xl motion-safe:animate-slideDown">
           <div className="flex items-start justify-between gap-4 border-b border-white/5 p-4 sm:p-5">
             <div>
               <h2 className="text-base font-bold text-white">
                 New subscription
               </h2>
               <p className="mt-0.5 text-xs font-medium text-gray-500">
-                We'll set the first payment date as its last subscribe date.
+                We&apos;ll set the first payment date as its last subscribe date.
               </p>
             </div>
             <button
@@ -323,10 +323,15 @@ const SubscriptionManager: React.FC<Props> = ({
           <form onSubmit={handleSubmit} className="space-y-5 p-4 sm:p-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500">
+                <label
+                  htmlFor="subscription-name"
+                  className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500"
+                >
                   Name
                 </label>
                 <input
+                  id="subscription-name"
+                  name="name"
                   type="text"
                   required
                   value={name}
@@ -336,10 +341,15 @@ const SubscriptionManager: React.FC<Props> = ({
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500">
+                <label
+                  htmlFor="subscription-amount"
+                  className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500"
+                >
                   Amount
                 </label>
                 <input
+                  id="subscription-amount"
+                  name="amount"
                   type="text"
                   inputMode="decimal"
                   required
@@ -353,10 +363,15 @@ const SubscriptionManager: React.FC<Props> = ({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500">
+                <label
+                  htmlFor="subscription-account"
+                  className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500"
+                >
                   Deduct from
                 </label>
                 <select
+                  id="subscription-account"
+                  name="accountId"
                   value={accountId}
                   onChange={(e) => setAccountId(e.target.value)}
                   className="min-h-11 w-full appearance-none rounded-xl border border-gray-700 bg-background px-4 py-3 text-base font-medium text-white outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 sm:text-sm"
@@ -369,10 +384,15 @@ const SubscriptionManager: React.FC<Props> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500">
+                <label
+                  htmlFor="subscription-category"
+                  className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500"
+                >
                   Category
                 </label>
                 <select
+                  id="subscription-category"
+                  name="categoryId"
                   value={categoryId}
                   onChange={(e) => setCategoryId(e.target.value)}
                   className="min-h-11 w-full appearance-none rounded-xl border border-gray-700 bg-background px-4 py-3 text-base font-medium text-white outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 sm:text-sm"
@@ -389,10 +409,15 @@ const SubscriptionManager: React.FC<Props> = ({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500">
+                <label
+                  htmlFor="subscription-frequency"
+                  className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500"
+                >
                   Frequency
                 </label>
                 <select
+                  id="subscription-frequency"
+                  name="frequency"
                   value={frequency}
                   onChange={(e) =>
                     setFrequency(e.target.value as SubscriptionFrequency)
@@ -404,10 +429,13 @@ const SubscriptionManager: React.FC<Props> = ({
                   <option value="YEARLY">Yearly</option>
                 </select>
               </div>
-              <div>
-                <label className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500">
+              <div role="group" aria-labelledby="subscription-next-payment-label">
+                <span
+                  id="subscription-next-payment-label"
+                  className="mb-1.5 block text-[10px] font-black uppercase tracking-widest text-gray-500"
+                >
                   Next payment
-                </label>
+                </span>
                 <DatePicker value={nextPaymentDate} onChange={setNextPaymentDate} />
               </div>
             </div>

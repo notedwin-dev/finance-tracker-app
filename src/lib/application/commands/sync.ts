@@ -11,6 +11,7 @@ import {
   buildSubscriptionTransaction,
   convertTransactionAmountForAccount,
   dedupeTransactions,
+  latestLinkedPaymentDate,
 } from "../../domain/subscriptions";
 import { logger } from "../logger";
 
@@ -191,7 +192,6 @@ export function processSubscriptions(
       return {
         ...sub,
         nextPaymentDate: nextDateStr,
-        lastSubscribeDate: generatedTxDates[generatedTxDates.length - 1],
         updatedAt: new Date().toISOString(),
       };
     }
@@ -200,8 +200,21 @@ export function processSubscriptions(
 
   if (newTxs.length === 0) return;
 
+  const withLastSubscribeDates = (
+    subs: Subscription[],
+    txs: Transaction[],
+  ): Subscription[] =>
+    subs.map((sub) => {
+      const latest = latestLinkedPaymentDate(sub.id, txs);
+      if (!latest || (sub.lastSubscribeDate && sub.lastSubscribeDate >= latest)) {
+        return sub;
+      }
+      return { ...sub, lastSubscribeDate: latest };
+    });
+
   const dedupedNewTxs = dedupeTransactions(currentTxs, newTxs);
   if (dedupedNewTxs.length === 0) {
+    updatedSubs = withLastSubscribeDates(updatedSubs, currentTxs);
     if (persist) {
       StorageService.saveSubscriptions(updatedSubs);
     }
@@ -230,6 +243,7 @@ export function processSubscriptions(
   });
 
   if (appliedTxs.length === 0) {
+    updatedSubs = withLastSubscribeDates(updatedSubs, currentTxs);
     if (persist) {
       StorageService.saveSubscriptions(updatedSubs);
     }
@@ -242,6 +256,7 @@ export function processSubscriptions(
   }
 
   const persistedTxs = [...currentTxs, ...appliedTxs];
+  updatedSubs = withLastSubscribeDates(updatedSubs, persistedTxs);
 
   const updatedAccounts = accounts.map((a) => {
     if (accUpdates.has(a.id))

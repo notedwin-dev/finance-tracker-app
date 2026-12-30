@@ -40,7 +40,7 @@ const SubscriptionsPage: React.FC = () => {
   };
 
   return (
-    <div className="animate-fadeIn max-w-5xl mx-auto w-full">
+    <div className="motion-safe:animate-fadeIn max-w-5xl mx-auto w-full">
       <SubscriptionManager
         subscriptions={subscriptions}
         accounts={accounts}

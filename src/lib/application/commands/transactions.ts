@@ -1,6 +1,7 @@
 import {
-  Account, Transaction, Pot, SavingPocket, Subscription,
+  Account, Transaction, Pot, SavingPocket, Subscription, TransactionType,
 } from "../../../../types";
+import { latestLinkedPaymentDate } from "../../domain/subscriptions";
 import {
   computeAccountTransactionAmount,
   computeBudgetConsumption,
@@ -210,43 +211,75 @@ export async function submitTransaction(
     if (isCloudEnabled) await SheetService.insertOne("Subscriptions", sub);
   }
 
-  if (txWithUser.subscriptionId && !newSubscription && subscriptions) {
-    const sub = subscriptions.find((s: Subscription) => s.id === txWithUser.subscriptionId);
-    if (sub) {
-      let nextDateStr = normalizeDate(sub.nextPaymentDate);
-      const originalNextDate = nextDateStr;
-      const txDate = normalizeDate(tx.date);
-      if (txDate >= nextDateStr) {
-        const d = parseDateSafe(txDate);
-        if (sub.frequency === "WEEKLY") d.setDate(d.getDate() + 7);
-        else if (sub.frequency === "MONTHLY") d.setMonth(d.getMonth() + 1);
-        else if (sub.frequency === "YEARLY") d.setFullYear(d.getFullYear() + 1);
-        else d.setDate(d.getDate() + 1);
-        nextDateStr = d.toLocaleDateString("en-CA");
+  if (!newSubscription && subscriptions) {
+    const subscriptionUpdates = new Map<string, Subscription>();
+    const findSub = (id: string) =>
+      subscriptionUpdates.get(id) ?? subscriptions.find((s) => s.id === id);
+
+    const targetSubId =
+      txWithUser.type === TransactionType.EXPENSE
+        ? txWithUser.subscriptionId
+        : undefined;
+
+    if (targetSubId) {
+      const sub = findSub(targetSubId);
+      if (sub) {
+        let nextDateStr = normalizeDate(sub.nextPaymentDate);
+        const originalNextDate = nextDateStr;
+        const txDate = normalizeDate(tx.date);
+        if (txDate >= nextDateStr) {
+          const d = parseDateSafe(txDate);
+          if (sub.frequency === "WEEKLY") d.setDate(d.getDate() + 7);
+          else if (sub.frequency === "MONTHLY") d.setMonth(d.getMonth() + 1);
+          else if (sub.frequency === "YEARLY") d.setFullYear(d.getFullYear() + 1);
+          else d.setDate(d.getDate() + 1);
+          nextDateStr = d.toLocaleDateString("en-CA");
+        }
+
+        const latestSubscribeDate =
+          latestLinkedPaymentDate(sub.id, updatedTransactions) ??
+          sub.lastSubscribeDate;
+        if (
+          nextDateStr !== originalNextDate ||
+          latestSubscribeDate !== sub.lastSubscribeDate
+        ) {
+          subscriptionUpdates.set(sub.id, {
+            ...sub,
+            nextPaymentDate: nextDateStr,
+            lastSubscribeDate: latestSubscribeDate,
+            updatedAt: now,
+          });
+        }
       }
+    }
 
-      const previousSubscribeDate = sub.lastSubscribeDate;
-      const latestSubscribeDate =
-        !previousSubscribeDate || txDate > previousSubscribeDate
-          ? txDate
-          : previousSubscribeDate;
-
-      if (
-        nextDateStr !== originalNextDate ||
-        latestSubscribeDate !== previousSubscribeDate
-      ) {
-        const updatedSub = {
-          ...sub,
-          nextPaymentDate: nextDateStr,
-          lastSubscribeDate: latestSubscribeDate,
-          updatedAt: now,
-        };
-        const updatedSubsList = subscriptions.map((s: Subscription) =>
-          s.id === sub.id ? updatedSub : s,
+    if (isEdit && existingTx?.subscriptionId && existingTx.subscriptionId !== targetSubId) {
+      const oldSub = findSub(existingTx.subscriptionId);
+      if (oldSub) {
+        const latestSubscribeDate = latestLinkedPaymentDate(
+          oldSub.id,
+          updatedTransactions,
         );
-        store.setSubscriptions(updatedSubsList);
-        StorageService.saveSubscriptions(updatedSubsList);
-        if (isCloudEnabled) await SheetService.updateOne("Subscriptions", sub.id, updatedSub);
+        if (latestSubscribeDate !== oldSub.lastSubscribeDate) {
+          subscriptionUpdates.set(oldSub.id, {
+            ...oldSub,
+            lastSubscribeDate: latestSubscribeDate,
+            updatedAt: now,
+          });
+        }
+      }
+    }
+
+    if (subscriptionUpdates.size > 0) {
+      const updatedSubsList = subscriptions.map(
+        (s: Subscription) => subscriptionUpdates.get(s.id) ?? s,
+      );
+      store.setSubscriptions(updatedSubsList);
+      StorageService.saveSubscriptions(updatedSubsList);
+      if (isCloudEnabled) {
+        for (const updatedSub of subscriptionUpdates.values()) {
+          await SheetService.updateOne("Subscriptions", updatedSub.id, updatedSub);
+        }
       }
     }
   }

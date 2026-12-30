@@ -409,12 +409,25 @@ export const getStoredSubscriptions = (): Subscription[] => {
   return stored ? JSON.parse(stored) : [];
 };
 
-export const saveSubscriptions = async (subscriptions: Subscription[]) => {
-  localStorage.setItem(
-    getKey(KEYS.SUBSCRIPTIONS),
-    JSON.stringify(subscriptions),
-  );
-  if (isLoggedIn()) {
+export const getSubscriptionsStorageKey = () =>
+  getKey(KEYS.SUBSCRIPTIONS);
+
+export interface SaveSubscriptionsOptions {
+  storageKey?: string;
+  profileId?: string | null;
+}
+
+export const saveSubscriptions = async (
+  subscriptions: Subscription[],
+  options?: SaveSubscriptionsOptions,
+) => {
+  const storageKey = options?.storageKey ?? getSubscriptionsStorageKey();
+  localStorage.setItem(storageKey, JSON.stringify(subscriptions));
+  const storedProfile = getStoredProfile();
+  const sameProfile =
+    options?.profileId === undefined ||
+    (storedProfile.id ?? null) === options.profileId;
+  if (sameProfile && isLoggedIn()) {
     await SheetService.saveToSheet("Subscriptions", subscriptions);
   }
 };

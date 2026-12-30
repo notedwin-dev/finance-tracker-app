@@ -47,6 +47,7 @@ export const applySubscriptionStatus = (
   status: SubscriptionStatus,
   transactions: Transaction[],
   nowIso: string,
+  today: string,
 ): Subscription => {
   if (status === "CANCELLED") {
     return {
@@ -57,7 +58,6 @@ export const applySubscriptionStatus = (
       updatedAt: nowIso,
     };
   }
-  const today = nowIso.slice(0, 10);
   const wasCancelled = sub.active === false;
   const nextPaymentDate =
     wasCancelled && normalizeDate(sub.nextPaymentDate) <= today

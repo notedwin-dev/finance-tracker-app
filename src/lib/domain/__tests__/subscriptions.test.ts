@@ -195,6 +195,7 @@ describe("subscription status", () => {
       "CANCELLED",
       [],
       now,
+      "2026-12-30",
     );
     expect(updated.active).toBe(false);
     expect(updated.lastSubscribeDate).toBe("2026-11-01");
@@ -264,6 +265,7 @@ describe("subscription status", () => {
       "ACTIVE",
       [],
       now,
+      "2026-04-15",
     );
     expect(updated.active).toBe(true);
     expect(updated.cancelledAt).toBeUndefined();
@@ -281,8 +283,24 @@ describe("subscription status", () => {
       "ACTIVE",
       [],
       now,
+      "2026-04-15",
     );
     expect(updated.nextPaymentDate).toBe("2026-04-15");
+  });
+
+  it("uses the supplied local date when reactivating, not the UTC slice", () => {
+    const updated = applySubscriptionStatus(
+      makeSub({
+        active: false,
+        nextPaymentDate: "2026-04-14",
+        cancelledAt: "2026-03-20T00:00:00.000Z",
+      }),
+      "ACTIVE",
+      [],
+      "2026-04-15T16:30:00.000Z",
+      "2026-04-16",
+    );
+    expect(updated.nextPaymentDate).toBe("2026-04-16");
   });
 
   it("keeps a future next payment date when reactivating", () => {
@@ -296,6 +314,7 @@ describe("subscription status", () => {
       "ACTIVE",
       [],
       now,
+      "2026-04-15",
     );
     expect(updated.nextPaymentDate).toBe("2026-05-01");
   });

@@ -5,7 +5,12 @@ import {
   updateSubscriptionStatus,
 } from "../subscriptions";
 import { processSubscriptions } from "../sync";
-import { submitTransaction } from "../transactions";
+import {
+  batchDeleteTransaction,
+  deleteTransaction,
+  submitTransaction,
+} from "../transactions";
+import { persistSubscriptions } from "../subscription-writes";
 import { useFinanceStore } from "../../../../stores/finance.store";
 import { useSyncStore } from "../../../../stores/sync.store";
 import { Subscription, Transaction, TransactionType } from "../../../../../types";
@@ -21,7 +26,7 @@ const sub = (overrides: Partial<Subscription> = {}): Subscription => ({
   currency: "MYR",
   accountId: "acc-1",
   categoryId: "cat-1",
-  nextPaymentDate: "2027-01-01",
+  nextPaymentDate: "2099-01-01",
   frequency: "MONTHLY",
   active: true,
   lastSubscribeDate: "2026-11-01",
@@ -40,6 +45,12 @@ describe("updateSubscriptionStatus", () => {
       subscriptions: [sub()],
       transactions: [],
     });
+    vi.mocked(StorageService.getSubscriptionsStorageKey).mockReturnValue(
+      "subs_key",
+    );
+    vi.mocked(StorageService.getStoredProfile).mockReturnValue({
+      id: "u1",
+    } as any);
   });
 
   it("cancels a subscription, persists it, and shows a toast", async () => {
@@ -48,9 +59,15 @@ describe("updateSubscriptionStatus", () => {
     const updated = useFinanceStore.getState().subscriptions[0];
     expect(updated.active).toBe(false);
     expect(updated.lastSubscribeDate).toBe("2026-11-01");
-    expect(StorageService.saveSubscriptions).toHaveBeenCalledWith([
+    const saveCall = vi.mocked(StorageService.saveSubscriptions).mock
+      .calls.at(-1);
+    expect(saveCall?.[0]).toEqual([
       expect.objectContaining({ id: "sub-1", active: false }),
     ]);
+    expect(saveCall?.[1]).toEqual({
+      storageKey: "subs_key",
+      profileId: "u1",
+    });
     expect(useSyncStore.getState().toast?.message).toBe(
       "Subscription cancelled",
     );
@@ -58,6 +75,7 @@ describe("updateSubscriptionStatus", () => {
 
   it("derives the last subscribe date from linked payments on cancel", async () => {
     const legacy = sub({ id: "sub-legacy", lastSubscribeDate: undefined });
+    useFinanceStore.setState({ subscriptions: [legacy] });
     await updateSubscriptionStatus(
       "sub-legacy",
       "CANCELLED",
@@ -86,7 +104,7 @@ describe("updateSubscriptionStatus", () => {
   it("reactivates a cancelled subscription", async () => {
     const cancelled = sub({
       active: false,
-      nextPaymentDate: "2027-02-01",
+      nextPaymentDate: "2099-02-01",
       cancelledAt: "2026-11-20T00:00:00.000Z",
     });
     await updateSubscriptionStatus("sub-1", "ACTIVE", [cancelled], []);
@@ -121,6 +139,76 @@ describe("updateSubscriptionStatus", () => {
 
     expect(useFinanceStore.getState().subscriptions[0].active).toBe(true);
     expect(vi.mocked(StorageService.saveSubscriptions)).toHaveBeenCalledTimes(2);
+  });
+
+  it("restores the previous status when persistence fails", async () => {
+    vi.mocked(StorageService.saveSubscriptions).mockRejectedValueOnce(
+      new Error("quota exceeded"),
+    );
+
+    await updateSubscriptionStatus("sub-1", "CANCELLED", [sub()], []);
+
+    expect(useFinanceStore.getState().subscriptions[0]).toMatchObject({
+      id: "sub-1",
+      active: true,
+    });
+    expect(useSyncStore.getState().toast?.message).toContain(
+      "Previous status restored",
+    );
+  });
+
+  it("does not overwrite a newer status when an older save fails", async () => {
+    let rejectFirst!: (error: Error) => void;
+    vi.mocked(StorageService.saveSubscriptions)
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectFirst = reject;
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    const first = updateSubscriptionStatus("sub-1", "CANCELLED", [sub()], []);
+    const second = updateSubscriptionStatus("sub-1", "ACTIVE", [sub()], []);
+    await Promise.resolve();
+    rejectFirst(new Error("failed"));
+    await Promise.all([first, second]);
+
+    expect(useFinanceStore.getState().subscriptions[0].active).toBe(true);
+  });
+
+  it("binds queued saves to the issuing profile's storage key", async () => {
+    let releaseFirst!: () => void;
+    vi.mocked(StorageService.saveSubscriptions)
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    const profileASubs = [sub({ name: "Profile A" })];
+    const first = persistSubscriptions(profileASubs, { useLatestStore: false });
+    const second = persistSubscriptions(profileASubs, { useLatestStore: false });
+    await Promise.resolve();
+
+    vi.mocked(StorageService.getSubscriptionsStorageKey).mockReturnValue(
+      "subs_key_profile_b",
+    );
+    vi.mocked(StorageService.getStoredProfile).mockReturnValue({
+      id: "profile-b",
+    } as any);
+
+    releaseFirst();
+    await Promise.all([first, second]);
+
+    const secondCall = vi.mocked(StorageService.saveSubscriptions).mock
+      .calls.at(-1);
+    expect(secondCall?.[1]).toEqual({
+      storageKey: "subs_key",
+      profileId: "u1",
+    });
   });
 });
 
@@ -166,6 +254,9 @@ describe("subscription renewal date tracking", () => {
       pots: [],
       pockets: [],
     });
+    vi.mocked(StorageService.getSubscriptionsStorageKey).mockReturnValue(
+      "subs_key",
+    );
     vi.mocked(StorageService.getStoredProfile).mockReturnValue({
       id: "u1",
     } as any);
@@ -218,6 +309,33 @@ describe("subscription renewal date tracking", () => {
     );
   });
 
+  it("preserves a later stored date when adding a historical payment", async () => {
+    const stored = sub({ lastSubscribeDate: "2026-12-01" });
+    const olderPayment = tx({ id: "tx-old", date: "2026-02-01" });
+    useFinanceStore.setState({
+      transactions: [olderPayment],
+      subscriptions: [stored],
+    });
+    await submitTransaction(
+      tx({ id: "tx-2", date: "2026-10-01" }),
+      [account],
+      [],
+      [],
+      4.45,
+      "u1",
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [stored],
+    );
+
+    expect(useFinanceStore.getState().subscriptions[0].lastSubscribeDate).toBe(
+      "2026-12-01",
+    );
+  });
+
   it("does not count income transactions as renewals", async () => {
     await submitTransaction(
       tx({ type: TransactionType.INCOME, date: "2026-12-15" }),
@@ -255,6 +373,52 @@ describe("subscription renewal date tracking", () => {
     );
 
     expect(useFinanceStore.getState().subscriptions[0].lastSubscribeDate).toBeUndefined();
+  });
+
+  it("recalculates the cached date after deleting a linked payment", async () => {
+    const oct = tx({ id: "tx-oct", date: "2026-10-01" });
+    const dec = tx({ id: "tx-dec", date: "2026-12-01" });
+    useFinanceStore.setState({
+      transactions: [oct, dec],
+      subscriptions: [sub({ lastSubscribeDate: "2026-12-01" })],
+    });
+
+    await deleteTransaction(
+      "tx-dec",
+      [account],
+      [],
+      [],
+      4.45,
+      [oct, dec],
+      false,
+    );
+
+    expect(useFinanceStore.getState().subscriptions[0].lastSubscribeDate).toBe(
+      "2026-10-01",
+    );
+  });
+
+  it("recalculates the cached date after batch deleting linked payments", async () => {
+    const oct = tx({ id: "tx-oct", date: "2026-10-01" });
+    const dec = tx({ id: "tx-dec", date: "2026-12-01" });
+    useFinanceStore.setState({
+      transactions: [oct, dec],
+      subscriptions: [sub({ lastSubscribeDate: "2026-12-01" })],
+    });
+
+    await batchDeleteTransaction(
+      ["tx-dec"],
+      [account],
+      [],
+      [],
+      4.45,
+      [oct, dec],
+      false,
+    );
+
+    expect(useFinanceStore.getState().subscriptions[0].lastSubscribeDate).toBe(
+      "2026-10-01",
+    );
   });
 
   it("updates the renewal date from accepted payments in a capped batch", () => {

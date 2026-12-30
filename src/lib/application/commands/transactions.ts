@@ -2,6 +2,7 @@ import {
   Account, Transaction, Pot, SavingPocket, Subscription, TransactionType,
 } from "../../../../types";
 import { latestLinkedPaymentDate } from "../../domain/subscriptions";
+import { persistSubscriptions } from "./subscription-writes";
 import {
   computeAccountTransactionAmount,
   computeBudgetConsumption,
@@ -205,9 +206,9 @@ export async function submitTransaction(
     else d.setDate(d.getDate() + 1);
     sub.nextPaymentDate = d.toLocaleDateString("en-CA");
 
-    const updatedSubs = [...(subscriptions || []), sub];
+    const updatedSubs = [...store.subscriptions, sub];
     store.setSubscriptions(updatedSubs);
-    StorageService.saveSubscriptions(updatedSubs);
+    await persistSubscriptions(updatedSubs);
     if (isCloudEnabled) await SheetService.insertOne("Subscriptions", sub);
   }
 
@@ -236,9 +237,18 @@ export async function submitTransaction(
           nextDateStr = d.toLocaleDateString("en-CA");
         }
 
-        const latestSubscribeDate =
-          latestLinkedPaymentDate(sub.id, updatedTransactions) ??
-          sub.lastSubscribeDate;
+        const linkedLatest = latestLinkedPaymentDate(
+          sub.id,
+          updatedTransactions,
+        );
+        const isCorrectingExistingLink =
+          isEdit && existingTx?.subscriptionId === sub.id;
+        const latestSubscribeDate = isCorrectingExistingLink
+          ? linkedLatest
+          : [sub.lastSubscribeDate, linkedLatest]
+              .filter((d): d is string => !!d)
+              .sort()
+              .at(-1);
         if (
           nextDateStr !== originalNextDate ||
           latestSubscribeDate !== sub.lastSubscribeDate
@@ -271,11 +281,17 @@ export async function submitTransaction(
     }
 
     if (subscriptionUpdates.size > 0) {
-      const updatedSubsList = subscriptions.map(
+      const latestSubs = store.subscriptions;
+      const baseSubs = Array.from(subscriptionUpdates.keys()).every((id) =>
+        latestSubs.some((s) => s.id === id),
+      )
+        ? latestSubs
+        : subscriptions;
+      const updatedSubsList = baseSubs.map(
         (s: Subscription) => subscriptionUpdates.get(s.id) ?? s,
       );
       store.setSubscriptions(updatedSubsList);
-      StorageService.saveSubscriptions(updatedSubsList);
+      await persistSubscriptions(updatedSubsList);
       if (isCloudEnabled) {
         for (const updatedSub of subscriptionUpdates.values()) {
           await SheetService.updateOne("Subscriptions", updatedSub.id, updatedSub);
@@ -285,6 +301,43 @@ export async function submitTransaction(
   }
 
   showToast("Transaction saved", "success");
+}
+
+async function recalcSubscriptionsAfterTransactionRemoval(
+  deletedTxs: Transaction[],
+  remainingTxs: Transaction[],
+  isCloudEnabled: boolean,
+): Promise<void> {
+  const affectedIds = new Set(
+    deletedTxs
+      .map((t) => t.subscriptionId)
+      .filter((id): id is string => !!id),
+  );
+  if (affectedIds.size === 0) return;
+
+  const store = useFinanceStore.getState();
+  const changed: Subscription[] = [];
+  const updated = store.subscriptions.map((sub) => {
+    if (!affectedIds.has(sub.id)) return sub;
+    const latest = latestLinkedPaymentDate(sub.id, remainingTxs);
+    if (latest === sub.lastSubscribeDate) return sub;
+    const next = {
+      ...sub,
+      lastSubscribeDate: latest,
+      updatedAt: new Date().toISOString(),
+    };
+    changed.push(next);
+    return next;
+  });
+  if (changed.length === 0) return;
+
+  store.setSubscriptions(updated);
+  await persistSubscriptions(updated);
+  if (isCloudEnabled) {
+    for (const sub of changed) {
+      await SheetService.updateOne("Subscriptions", sub.id, sub);
+    }
+  }
 }
 
 export async function deleteTransaction(
@@ -368,6 +421,11 @@ export async function deleteTransaction(
   store.removeTransactions(idsToDelete);
   const updatedTxs = store.transactions.filter((t: Transaction) => !idsToDelete.includes(t.id));
   StorageService.saveTransactions(updatedTxs);
+  await recalcSubscriptionsAfterTransactionRemoval(
+    txsToProcess,
+    updatedTxs,
+    isCloudEnabled,
+  );
 
   if (isCloudEnabled) {
     for (const delId of idsToDelete) {
@@ -465,6 +523,11 @@ export async function batchDeleteTransaction(
   store.removeTransactions(idsToDelete);
   const updatedTxs = store.transactions.filter((t: Transaction) => !idsToDelete.includes(t.id));
   StorageService.saveTransactions(updatedTxs);
+  await recalcSubscriptionsAfterTransactionRemoval(
+    txsToProcess,
+    updatedTxs,
+    isCloudEnabled,
+  );
 
   if (isCloudEnabled) {
     for (const delId of idsToDelete) {

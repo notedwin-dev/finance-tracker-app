@@ -1246,8 +1246,19 @@ export const loadFromGoogleSheets = async (
 					const obj: any = {};
 					headers.forEach((header, index) => {
 						let val = row[index];
-						if (header === "date" && typeof val === "number")
+						if (
+							(header === "date" ||
+								header === "nextPaymentDate" ||
+								header === "lastSubscribeDate") &&
+							typeof val === "number"
+						)
 							val = fromSerialDate(val);
+						if (header === "cancelledAt" && typeof val === "number") {
+							const baseDate = Date.UTC(1899, 11, 30);
+							val = new Date(
+								baseDate + val * 24 * 60 * 60 * 1000,
+							).toISOString();
+						}
 						if (header === "time" && typeof val === "number")
 							val = fromSerialTime(val);
 

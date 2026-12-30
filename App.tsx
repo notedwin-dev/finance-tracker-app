@@ -15,6 +15,7 @@ import AccountPage from "./pages/AccountPage";
 import GoalsPage from "./pages/GoalsPage";
 import AssetsPage from "./pages/AssetsPage";
 import ProfilePage from "./pages/ProfilePage";
+import SubscriptionsPage from "./pages/SubscriptionsPage";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import TermsOfService from "./pages/TermsOfService";
 import NotFound from "./pages/NotFound";
@@ -67,6 +68,7 @@ const App: React.FC = () => {
             <Route path="assets" element={<AssetsPage />} />
             <Route path="ai" element={<div />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="profile/subscriptions" element={<SubscriptionsPage />} />
           </Route>
 
           {/* fallback */}

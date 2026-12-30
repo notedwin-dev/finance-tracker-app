@@ -11,8 +11,10 @@ import {
   buildSubscriptionTransaction,
   convertTransactionAmountForAccount,
   dedupeTransactions,
+  latestLinkedPaymentDate,
 } from "../../domain/subscriptions";
 import { logger } from "../logger";
+import { persistSubscriptions } from "./subscription-writes";
 
 export async function migrateData(): Promise<void> {
   const { showToast } = useSyncStore.getState();
@@ -75,7 +77,9 @@ export async function resetAndSync(
     StorageService.saveTransactions(cloudData.transactions);
     StorageService.saveCategories(cloudData.categories);
     StorageService.saveGoals(cloudData.goals);
-    StorageService.saveSubscriptions(cloudData.subscriptions || []);
+    await persistSubscriptions(cloudData.subscriptions || [], {
+      useLatestStore: false,
+    });
     StorageService.savePots(cloudData.pots || []);
     StorageService.savePockets(cloudData.pockets || []);
     StorageService.saveChatSessions(cloudData.chatSessions || []);
@@ -199,12 +203,27 @@ export function processSubscriptions(
 
   if (newTxs.length === 0) return;
 
+  const withLastSubscribeDates = (
+    subs: Subscription[],
+    txs: Transaction[],
+  ): Subscription[] =>
+    subs.map((sub) => {
+      const latest = latestLinkedPaymentDate(sub.id, txs);
+      if (!latest || (sub.lastSubscribeDate && sub.lastSubscribeDate >= latest)) {
+        return sub;
+      }
+      return { ...sub, lastSubscribeDate: latest };
+    });
+
   const dedupedNewTxs = dedupeTransactions(currentTxs, newTxs);
   if (dedupedNewTxs.length === 0) {
-    if (persist) {
-      StorageService.saveSubscriptions(updatedSubs);
-    }
+    updatedSubs = withLastSubscribeDates(updatedSubs, currentTxs);
     useFinanceStore.getState().setSubscriptions(updatedSubs);
+    if (persist) {
+      void persistSubscriptions(updatedSubs).catch((error) =>
+        logger.error("Failed to save subscriptions", error),
+      );
+    }
     useSyncStore.getState().showToast(
       "No new subscription payments to apply.",
       "info",
@@ -229,10 +248,13 @@ export function processSubscriptions(
   });
 
   if (appliedTxs.length === 0) {
-    if (persist) {
-      StorageService.saveSubscriptions(updatedSubs);
-    }
+    updatedSubs = withLastSubscribeDates(updatedSubs, currentTxs);
     useFinanceStore.getState().setSubscriptions(updatedSubs);
+    if (persist) {
+      void persistSubscriptions(updatedSubs).catch((error) =>
+        logger.error("Failed to save subscriptions", error),
+      );
+    }
     useSyncStore.getState().showToast(
       "No new subscription payments to apply.",
       "info",
@@ -241,6 +263,7 @@ export function processSubscriptions(
   }
 
   const persistedTxs = [...currentTxs, ...appliedTxs];
+  updatedSubs = withLastSubscribeDates(updatedSubs, persistedTxs);
 
   const updatedAccounts = accounts.map((a) => {
     if (accUpdates.has(a.id))
@@ -259,7 +282,9 @@ export function processSubscriptions(
 
   if (persist) {
     StorageService.saveTransactions(persistedTxs);
-    StorageService.saveSubscriptions(updatedSubs);
+    void persistSubscriptions(updatedSubs).catch((error) =>
+      logger.error("Failed to save subscriptions", error),
+    );
     StorageService.saveAccounts(updatedAccounts);
   }
 
@@ -489,7 +514,7 @@ export async function syncData(
         useCloudAsAuthority,
       );
       store.setSubscriptions(mergedSubs);
-      StorageService.saveSubscriptions(mergedSubs);
+      await persistSubscriptions(mergedSubs);
 
       const mergedPots = merge(
         StorageService.getStoredPots(),
@@ -526,7 +551,7 @@ export async function syncData(
 
       await StorageService.saveAccounts(postSubAccounts);
       await StorageService.saveTransactions(postSubTxs);
-      await StorageService.saveSubscriptions(postSubSubs);
+      await persistSubscriptions(postSubSubs);
 
       await SheetService.syncWithGoogleSheets(
         postSubAccounts,

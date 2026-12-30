@@ -342,6 +342,7 @@ const TransactionForm: React.FC<Props> = ({
 						categoryId,
 						frequency,
 						nextPaymentDate: date, // Will be updated by DataProvider logic
+						lastSubscribeDate: date,
 						active: true,
 					}
 				: undefined;

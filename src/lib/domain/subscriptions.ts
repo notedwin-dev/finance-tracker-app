@@ -1,5 +1,76 @@
-import { Account, Transaction, Subscription, TransactionType } from "../../../types";
+import {
+  Account,
+  Transaction,
+  Subscription,
+  SubscriptionStatus,
+  TransactionType,
+} from "../../../types";
 import { parseDateSafe, normalizeDate } from "../../../helpers/transactions.helper";
+
+export const getSubscriptionStatus = (
+  sub: Pick<Subscription, "active">,
+): SubscriptionStatus => (sub.active === false ? "CANCELLED" : "ACTIVE");
+
+export const latestLinkedPaymentDate = (
+  subscriptionId: string,
+  transactions: Transaction[] = [],
+): string | undefined => {
+  const linkedDates = transactions
+    .filter(
+      (t) =>
+        t.subscriptionId === subscriptionId &&
+        t.type === TransactionType.EXPENSE &&
+        t.date,
+    )
+    .map((t) => t.date.slice(0, 10))
+    .sort();
+  return linkedDates[linkedDates.length - 1];
+};
+
+export const resolveLastSubscribeDate = (
+  sub: Subscription,
+  transactions: Transaction[] = [],
+): string | undefined => {
+  if (sub.lastSubscribeDate) return sub.lastSubscribeDate;
+
+  const latestLinked = latestLinkedPaymentDate(sub.id, transactions);
+  if (latestLinked) return latestLinked;
+
+  if (sub.createdAt && /^\d{4}-\d{2}-\d{2}/.test(sub.createdAt)) {
+    return sub.createdAt.slice(0, 10);
+  }
+  return undefined;
+};
+
+export const applySubscriptionStatus = (
+  sub: Subscription,
+  status: SubscriptionStatus,
+  transactions: Transaction[],
+  nowIso: string,
+  today: string,
+): Subscription => {
+  if (status === "CANCELLED") {
+    return {
+      ...sub,
+      active: false,
+      cancelledAt: sub.cancelledAt ?? nowIso,
+      lastSubscribeDate: resolveLastSubscribeDate(sub, transactions),
+      updatedAt: nowIso,
+    };
+  }
+  const wasCancelled = sub.active === false;
+  const nextPaymentDate =
+    wasCancelled && normalizeDate(sub.nextPaymentDate) <= today
+      ? today
+      : sub.nextPaymentDate;
+  return {
+    ...sub,
+    active: true,
+    cancelledAt: undefined,
+    nextPaymentDate,
+    updatedAt: nowIso,
+  };
+};
 
 export interface NextOccurrencesResult {
   nextDateStr: string | null;
